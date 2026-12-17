@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blanket Drive Tracker</title>
+<style>
+  body { font-family: sans-serif; max-width: 480px; margin: auto; padding: 16px; }
+  input, button { font-size: 16px; padding: 10px; margin: 4px 0; }
+  input { width: 100%; box-sizing: border-box; }
+  li { list-style: none; padding: 10px; margin: 8px 0; border-radius: 8px; color: #222; }
+  ul { padding: 0; }
+  .red { background: #ffd6d6; }
+  .yellow { background: #fff1b8; }
+  .green { background: #d5f5d5; }
+</style>
+</head>
+<body>
+<h2>Blanket Drive Tracker</h2>
+
+<input id="area" placeholder="Area name">
+<input id="count" type="number" min="1" placeholder="Extra blankets needed">
+<button onclick="addNeed(false)">Add need</button>
+<p id="message"></p>
+<button id="confirmAdd" onclick="addNeed(true)" hidden>Still needed, add</button>
+<button id="cancelAdd" onclick="warn(false); say('Cancelled.')" hidden>Cancel</button>
+
+<h3>Areas that need help</h3>
+<ul id="openList"></ul>
+
+<button onclick="toggleCovered()">Show covered</button>
+<ul id="coveredList" hidden></ul>
+
+<script>
+// 1. Our temporary database, kept in this browser
+let data = { hotspots: {}, deliveries: [] };
+try { data = JSON.parse(localStorage.getItem("blankets")) || data; } catch (e) {}
+
+function save() {
+  try { localStorage.setItem("blankets", JSON.stringify(data)); } catch (e) {}
+}
+
+function say(text) {
+  document.getElementById("message").textContent = text;
+}
+
+// 2. Someone reports a need
+function warn(visible) {
+  document.getElementById("confirmAdd").hidden = !visible;
+  document.getElementById("cancelAdd").hidden = !visible;
+}
+
+function addNeed(confirmed) {
+  warn(false);
+  const name = document.getElementById("area").value.trim().replace(/\s+/g, " ");
+  const count = Number(document.getElementById("count").value);
+  if (!name || !Number.isInteger(count) || count < 1) {
+    say("Enter an area and a whole number above 0.");
+    return;
+  }
+  const id = name.toLowerCase();
+  const old = data.hotspots[id];
+
+  // Warn if this area was covered in the last 3 days
+  if (old && old.lastCovered) {
+    const days = Math.floor((Date.now() - old.lastCovered) / 86400000);
+    if (days < 3 && !confirmed) {
+      say("⚠️ This area was covered " + days + " day(s) ago. Still add?");
+      warn(true);
+      return;
+    }
+  }
+
+  const spot = old || { area: name, needed: 0, delivered: 0, totalDelivered: 0, lastCovered: null };
+  spot.needed += count;
+  data.hotspots[id] = spot;
+  save();
+  show();
+  say("Added.");
+  document.getElementById("area").value = "";
+  document.getElementById("count").value = "";
+}
+
+// 3. A volunteer records a delivery
+function deliver(id, count) {
+  if (!Number.isInteger(count) || count < 1) {
+    say("Type how many blankets you gave, then press Delivered.");
+    return;
+  }
+
+  const spot = data.hotspots[id];
+  data.deliveries.push({ areaId: id, count: count, at: Date.now() });
+  spot.delivered += count;
+  say("Delivery recorded.");
+
+  if (spot.delivered >= spot.needed) {
+    spot.totalDelivered += spot.delivered;
+    spot.needed = 0;
+    spot.delivered = 0;
+    spot.lastCovered = Date.now();
+    say("✅ Task cleared: " + spot.area);
+  }
+  save();
+  show();
+}
+
+// 4. Draw the lists on screen
+function show() {
+  const openList = document.getElementById("openList");
+  const coveredList = document.getElementById("coveredList");
+  openList.innerHTML = "";
+  coveredList.innerHTML = "";
+
+  for (const id in data.hotspots) {
+    const spot = data.hotspots[id];
+    const item = document.createElement("li");
+
+    if (spot.needed > 0) {
+      const given = document.createElement("input");
+      given.type = "number";
+      given.min = "1";
+      given.placeholder = "Blankets given now";
+      item.className = spot.delivered === 0 ? "red" : "yellow";
+      item.textContent = spot.area + ": " + spot.delivered + "/" + spot.needed + " delivered ";
+      const button = document.createElement("button");
+      button.textContent = "Delivered";
+      button.onclick = () => deliver(id, Number(given.value));
+      item.appendChild(given);
+      item.appendChild(button);
+      openList.appendChild(item);
+    } else {
+      item.className = "green";
+      item.textContent = spot.area + ": " + spot.totalDelivered + " blankets in total, last covered " +
+        new Date(spot.lastCovered).toLocaleDateString();
+      coveredList.appendChild(item);
+    }
+  }
+}
+
+function toggleCovered() {
+  const list = document.getElementById("coveredList");
+  list.hidden = !list.hidden;
+}
+
+show();
+</script>
+</body>
+</html>
