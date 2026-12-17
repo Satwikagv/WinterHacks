@@ -6,8 +6,8 @@
 <title>Blanket Drive Tracker</title>
 <style>
   body { font-family: sans-serif; max-width: 480px; margin: auto; padding: 16px; }
-  input, button { font-size: 16px; padding: 10px; margin: 4px 0; }
-  input { width: 100%; box-sizing: border-box; }
+  input, button, select { font-size: 16px; padding: 10px; margin: 4px 0; }
+  input, select { width: 100%; box-sizing: border-box; }
   li { list-style: none; padding: 10px; margin: 8px 0; border-radius: 8px; color: #222; }
   ul { padding: 0; }
   .red { background: #ffd6d6; }
@@ -18,7 +18,7 @@
 <body>
 <h2>Blanket Drive Tracker</h2>
 
-<input id="area" placeholder="Area name">
+<select id="area"><option value="">Choose a place</option></select>
 <input id="count" type="number" min="1" placeholder="Extra blankets needed">
 <button onclick="addNeed(false)">Add need</button>
 <p id="message"></p>
@@ -32,89 +32,95 @@
 <ul id="coveredList" hidden></ul>
 
 <script>
-// 1. Our temporary database, kept in this browser
-let data = { hotspots: {}, deliveries: [] };
-try { data = JSON.parse(localStorage.getItem("blankets")) || data; } catch (e) {}
-
-function save() {
-  try { localStorage.setItem("blankets", JSON.stringify(data)); } catch (e) {}
-}
+const API = "https://kfsaetmw6cem234q44u2whnny40fzirx.lambda-url.ap-southeast-2.on.aws/";
 
 function say(text) {
   document.getElementById("message").textContent = text;
 }
 
-// 2. Someone reports a need
 function warn(visible) {
   document.getElementById("confirmAdd").hidden = !visible;
   document.getElementById("cancelAdd").hidden = !visible;
 }
 
-function addNeed(confirmed) {
+// 1. Send something to Lambda and get its reply
+async function send(body) {
+  try {
+    const response = await fetch(API, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    return await response.json();
+  } catch (e) {
+    return { error: "Could not reach the server. Try again." };
+  }
+}
+
+// 2. Someone reports a need
+async function addNeed(confirmed) {
   warn(false);
-  const name = document.getElementById("area").value.trim().replace(/\s+/g, " ");
+  const area = document.getElementById("area").value;
   const count = Number(document.getElementById("count").value);
-  if (!name || !Number.isInteger(count) || count < 1) {
-    say("Enter an area and a whole number above 0.");
+  if (!area || !Number.isInteger(count) || count < 1) {
+    say("Choose a place and enter a whole number above 0.");
     return;
   }
-  const id = name.toLowerCase();
-  const old = data.hotspots[id];
+  say("Saving...");
+  const result = await send({ action: "need", area: area, count: count, confirmed: confirmed });
 
-  // Warn if this area was covered in the last 3 days
-  if (old && old.lastCovered) {
-    const days = Math.floor((Date.now() - old.lastCovered) / 86400000);
-    if (days < 3 && !confirmed) {
-      say("⚠️ This area was covered " + days + " day(s) ago. Still add?");
-      warn(true);
-      return;
-    }
+  if (result.warning !== undefined) {
+    say("⚠️ This area was covered " + result.warning + " day(s) ago. Still add?");
+    warn(true);
+    return;
   }
-
-  const spot = old || { area: name, needed: 0, delivered: 0, totalDelivered: 0, lastCovered: null };
-  spot.needed += count;
-  data.hotspots[id] = spot;
-  save();
-  show();
-  say("Added.");
-  document.getElementById("area").value = "";
-  document.getElementById("count").value = "";
+  say(result.error || result.message || "Something went wrong.");
+  if (result.message) {
+    document.getElementById("area").value = "";
+    document.getElementById("count").value = "";
+    show();
+  }
 }
 
 // 3. A volunteer records a delivery
-function deliver(id, count) {
+async function deliver(area, count, button) {
   if (!Number.isInteger(count) || count < 1) {
     say("Type how many blankets you gave, then press Delivered.");
     return;
   }
-
-  const spot = data.hotspots[id];
-  data.deliveries.push({ areaId: id, count: count, at: Date.now() });
-  spot.delivered += count;
-  say("Delivery recorded.");
-
-  if (spot.delivered >= spot.needed) {
-    spot.totalDelivered += spot.delivered;
-    spot.needed = 0;
-    spot.delivered = 0;
-    spot.lastCovered = Date.now();
-    say("✅ Task cleared: " + spot.area);
-  }
-  save();
+  button.disabled = true;  // stops double taps
+  say("Saving...");
+  const result = await send({ action: "deliver", area: area, count: count });
+  say(result.error || result.message || "Something went wrong.");
+  button.disabled = false;
   show();
 }
 
-// 4. Draw the lists on screen
-function show() {
+// 4. Read from DynamoDB (through Lambda) and draw the lists
+async function show() {
+  let spots;
+  try {
+    spots = (await (await fetch(API)).json()).hotspots;
+    if (!spots) throw new Error();
+  } catch (e) {
+    say("Could not load the list. Refresh to try again.");
+    return;
+  }
   const openList = document.getElementById("openList");
   const coveredList = document.getElementById("coveredList");
+  // Fill the dropdown with the approved places
+  const menu = document.getElementById("area");
+  const chosen = menu.value;
+  menu.length = 1;  // keep only "Choose a place"
+  spots.sort((a, b) => a.area.localeCompare(b.area));
+  for (const spot of spots) menu.add(new Option(spot.area, spot.area));
+  menu.value = chosen;
+
   openList.innerHTML = "";
   coveredList.innerHTML = "";
 
-  for (const id in data.hotspots) {
-    const spot = data.hotspots[id];
+  for (const spot of spots) {
     const item = document.createElement("li");
-
     if (spot.needed > 0) {
       const given = document.createElement("input");
       given.type = "number";
@@ -124,14 +130,14 @@ function show() {
       item.textContent = spot.area + ": " + spot.delivered + "/" + spot.needed + " delivered ";
       const button = document.createElement("button");
       button.textContent = "Delivered";
-      button.onclick = () => deliver(id, Number(given.value));
+      button.onclick = () => deliver(spot.area, Number(given.value), button);
       item.appendChild(given);
       item.appendChild(button);
       openList.appendChild(item);
-    } else {
+    } else if (spot.last_covered) {
       item.className = "green";
-      item.textContent = spot.area + ": " + spot.totalDelivered + " blankets in total, last covered " +
-        new Date(spot.lastCovered).toLocaleDateString();
+      item.textContent = spot.area + ": " + spot.total_delivered + " blankets in total, last covered " +
+        new Date(spot.last_covered).toLocaleDateString();
       coveredList.appendChild(item);
     }
   }
