@@ -1,0 +1,94 @@
+{
+  "points": [
+    {
+      "point_id": "cp_01",
+      "name": "Community Hall Centre"
+    },
+    {
+      "point_id": "cp_02",
+      "name": "Temple Annex Centre"
+    },
+    {
+      "point_id": "cp_03",
+      "name": "College Main Gate Centre"
+    }
+  ],
+  "shelters": [
+    {
+      "shelter_id": "sh_01",
+      "name": "Night Shelter, Gandhi Nagar"
+    },
+    {
+      "shelter_id": "sh_02",
+      "name": "Govt Hospital Gate Shelter"
+    },
+    {
+      "shelter_id": "sh_03",
+      "name": "Railway Station Camp"
+    }
+  ],
+  "bundles": [
+    {
+      "bundle_id": "b_01",
+      "point_id": "cp_01",
+      "item_type": "blanket",
+      "qty": 12
+    },
+    {
+      "bundle_id": "b_02",
+      "point_id": "cp_01",
+      "item_type": "jacket",
+      "qty": 5
+    },
+    {
+      "bundle_id": "b_03",
+      "point_id": "cp_02",
+      "item_type": "blanket",
+      "qty": 20
+    },
+    {
+      "bundle_id": "b_04",
+      "point_id": "cp_02",
+      "item_type": "blanket",
+      "qty": 8
+    },
+    {
+      "bundle_id": "b_05",
+      "point_id": "cp_03",
+      "item_type": "jacket",
+      "qty": 10
+    },
+    {
+      "bundle_id": "b_06",
+      "point_id": "cp_03",
+      "item_type": "blanket",
+      "qty": 15
+    }
+  ],
+  "requests": [
+    {
+      "request_id": "r_01",
+      "shelter_id": "sh_01",
+      "item_type": "blanket",
+      "qty_needed": 25
+    },
+    {
+      "request_id": "r_02",
+      "shelter_id": "sh_01",
+      "item_type": "jacket",
+      "qty_needed": 10
+    },
+    {
+      "request_id": "r_03",
+      "shelter_id": "sh_02",
+      "item_type": "blanket",
+      "qty_needed": 30
+    },
+    {
+      "request_id": "r_04",
+      "shelter_id": "sh_03",
+      "item_type": "jacket",
+      "qty_needed": 8
+    }
+  ]
+}

@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Blanket Run — Winter Relief Dispatch</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 7h11v10H3z" />
+            <path d="M14 10h4l3 3v4h-7z" />
+            <circle cx="7.5" cy="17.5" r="2" />
+            <circle cx="17.5" cy="17.5" r="2" />
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <h1>Blanket Run</h1>
+          <p class="subtitle">Distribution centres to shelters — live GPS dispatch, S3 proof photos, zero double-booking.</p>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div class="volunteer-box">
+          <label for="volunteerInput" class="sr-only">Active volunteer name</label>
+          <span class="field-prefix">Volunteer</span>
+          <input id="volunteerInput" type="text" maxlength="30" placeholder="Enter your name" value="Asha" />
+          <div class="quick-names" role="group" aria-label="Quick switch volunteer">
+            <button type="button" class="chip-btn" data-volunteer="Asha">Asha</button>
+            <button type="button" class="chip-btn" data-volunteer="Sanjana">Sanjana</button>
+            <button type="button" class="chip-btn" data-volunteer="Satwika">Satwika</button>
+            <button type="button" class="chip-btn" data-volunteer="Hima">Hima</button>
+          </div>
+        </div>
+
+        <div class="mode-controls">
+          <button id="modeToggleBtn" type="button" class="status-pill" title="Switch between Live AWS Lambda and Local Demo data">
+            <span class="dot"></span>
+            <span id="modeText">Connecting...</span>
+          </button>
+          <button id="refreshBtn" type="button" class="btn btn-secondary">Refresh</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Live Status / Error Banner -->
+    <div id="banner" class="banner hidden" role="status" aria-live="polite"></div>
+
+    <!-- KPI Strip -->
+    <section id="kpis" class="kpi-strip" aria-label="Live relief inventory totals"></section>
+
+    <!-- Live Relief Map (Amazon Location Service + Volunteer GPS) -->
+    <section class="panel map-panel" aria-labelledby="mapHeading">
+      <div class="panel-head">
+        <div>
+          <h2 id="mapHeading">Live Relief Map &amp; Volunteer GPS</h2>
+          <p class="panel-desc">Track distribution centres, shelters with open demand, and active volunteer routes in real time.</p>
+        </div>
+        <div class="map-toolbar">
+          <span id="mapEngineBadge" class="stat-chip">Map initializing...</span>
+          <button id="shareGpsBtn" type="button" class="btn btn-primary btn-sm">Share My Live GPS</button>
+          <button id="simGpsBtn" type="button" class="btn btn-secondary btn-sm">Simulate GPS Ping</button>
+          <button id="fitMapBtn" type="button" class="btn btn-ghost btn-sm">Fit All</button>
+        </div>
+      </div>
+
+      <div id="reliefMap" class="relief-map" aria-label="Interactive relief map"></div>
+
+      <div class="map-footer">
+        <div class="legend">
+          <span class="legend-item"><span class="pin-dot pin-centre"></span>Distribution Centre</span>
+          <span class="legend-item"><span class="pin-dot pin-shelter"></span>Shelter (open need)</span>
+          <span class="legend-item"><span class="pin-dot pin-shelter-done"></span>Shelter (covered)</span>
+          <span class="legend-item"><span class="pin-dot pin-volunteer"></span>Live Volunteer GPS</span>
+        </div>
+        <span id="gpsStatusText" class="nums">GPS idle — click Share My Live GPS when on a delivery run</span>
+      </div>
+    </section>
+
+    <!-- Main Balanced 2-Zone Layout -->
+    <main class="workspace">
+      <!-- Left Primary Column: Centres + Shelters -->
+      <div class="primary-col">
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>1. Distribution Centres</h2>
+              <p class="panel-desc">Pick an available bundle and match it to a shelter with open demand.</p>
+            </div>
+            <button id="toggleAddBundleBtn" type="button" class="btn btn-ghost btn-sm" aria-expanded="false" aria-controls="addBundleDrawer">
+              + Add Bundle
+            </button>
+          </div>
+
+          <form id="addBundleDrawer" class="inline-form hidden" novalidate>
+            <div class="form-field">
+              <label for="addPointSelect">Distribution centre</label>
+              <select id="addPointSelect" required></select>
+            </div>
+            <div class="form-field">
+              <label for="addTypeSelect">Item type</label>
+              <select id="addTypeSelect" required>
+                <option value="blanket">Blankets</option>
+                <option value="jacket">Jackets</option>
+              </select>
+            </div>
+            <div class="form-field form-field-qty">
+              <label for="addQtyInput">Quantity</label>
+              <input id="addQtyInput" type="number" min="1" step="1" inputmode="numeric" placeholder="e.g. 15" required />
+            </div>
+            <button id="addBundleSubmitBtn" type="submit" class="btn btn-primary">Save Bundle</button>
+          </form>
+
+          <div id="pointsList" class="cards-stack"></div>
+        </section>
+
+        <!-- Shelter Requests -->
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>2. Shelter Requests</h2>
+              <p class="panel-desc">Live demand by shelter. Editing demand increments version so claims stay safe.</p>
+            </div>
+            <div class="shelter-head-tools">
+              <div class="legend" aria-label="Progress bar legend">
+                <span class="legend-item"><span class="swatch swatch-done"></span>Delivered</span>
+                <span class="legend-item"><span class="swatch swatch-road"></span>On road</span>
+                <span class="legend-item"><span class="swatch swatch-open"></span>Still open</span>
+              </div>
+              <button id="toggleAddReqBtn" type="button" class="btn btn-ghost btn-sm" aria-expanded="false" aria-controls="addReqDrawer">
+                + Add Request
+              </button>
+            </div>
+          </div>
+
+          <form id="addReqDrawer" class="inline-form hidden" novalidate>
+            <div class="form-field">
+              <label for="addShelterSelect">Shelter</label>
+              <select id="addShelterSelect" required></select>
+            </div>
+            <div class="form-field">
+              <label for="addReqTypeSelect">Item type</label>
+              <select id="addReqTypeSelect" required>
+                <option value="blanket">Blankets</option>
+                <option value="jacket">Jackets</option>
+              </select>
+            </div>
+            <div class="form-field form-field-qty">
+              <label for="addReqQtyInput">Quantity needed</label>
+              <input id="addReqQtyInput" type="number" min="1" step="1" inputmode="numeric" placeholder="e.g. 20" required />
+            </div>
+            <button id="addReqSubmitBtn" type="submit" class="btn btn-primary">Save Request</button>
+          </form>
+
+          <div id="requestsList" class="cards-stack"></div>
+        </section>
+      </div>
+
+      <!-- Right Sticky Action Rail: My Route + Simulation Tools + Activity -->
+      <aside class="rail-col">
+        <section class="panel panel-route">
+          <div class="panel-head">
+            <div>
+              <h2>3. My Route</h2>
+              <p id="routeSub" class="panel-desc">Active pickups claimed by Asha</p>
+            </div>
+            <span id="routeCountBadge" class="count-badge">0</span>
+          </div>
+          <div id="routeList" class="route-stack"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Recent Dispatch Feed</h2>
+              <p class="panel-desc">Latest claims, deliveries &amp; S3 proof photos</p>
+            </div>
+          </div>
+          <ul id="activityList" class="activity-list"></ul>
+        </section>
+
+        <section class="panel panel-tools">
+          <div class="panel-head">
+            <div>
+              <h2>Demo &amp; Concurrency Tools</h2>
+              <p class="panel-desc">Test optimistic locking &amp; live conflict handling</p>
+            </div>
+          </div>
+          <div class="tools-grid">
+            <button id="simRaviBtn" type="button" class="btn btn-secondary btn-sm">Simulate Ravi Claiming</button>
+            <button id="simShelterBtn" type="button" class="btn btn-secondary btn-sm">Simulate Shelter Edit</button>
+            <button id="resetDemoBtn" type="button" class="btn btn-ghost btn-sm">Reset Local Demo</button>
+          </div>
+        </section>
+      </aside>
+    </main>
+
+    <footer class="foot">
+      <span>AWS Architecture: Amplify Hosting → Lambda Function URL → DynamoDB · Amazon S3 (Photos) · Amazon Location Service (Maps)</span>
+      <span id="syncStamp">Syncing...</span>
+    </footer>
+  </div>
+
+  <!-- Delivery Proof Photo Modal -->
+  <div id="photoModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="photoModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="photoModalTitle">Delivery Proof Photo</h3>
+        <button id="closePhotoModalBtn" type="button" class="btn btn-ghost btn-sm" aria-label="Close photo preview">Close</button>
+      </div>
+      <img id="photoModalImg" src="" alt="Volunteer delivery proof" class="modal-img" />
+      <p id="photoModalMeta" class="nums"></p>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="config.js"></script>
+  <script src="engine.js"></script>
+  <script src="api.js"></script>
+  <script src="map.js"></script>
+  <script src="render.js"></script>
+  <script src="app.js"></script>
+
+</body>
+</html>
