@@ -6,12 +6,23 @@ import models as m
 
 
 def add_request(shelter_id, item_type, qty_needed):
-    """Creates a new shelter request."""
+    """Creates a new shelter request or updates the existing request for the same shelter & item_type."""
     q = m.positive_int(qty_needed)
     if not shelter_id or item_type not in m.ITEM_TYPES or not q:
         raise m.ApiError(400, "INVALID", "shelter_id, item_type (blanket or jacket) and a positive qty_needed are required.")
     if not db.get(m.SHELTERS_TABLE, {"shelter_id": shelter_id}):
         raise m.ApiError(404, "NOT_FOUND", "Shelter not found.")
+
+    existing = next(
+        (
+            r for r in db.scan(m.REQUESTS_TABLE)
+            if r.get("shelter_id") == shelter_id and r.get("item_type") == item_type
+        ),
+        None,
+    )
+    if existing:
+        return update_need(existing["request_id"], q)
+
     item = {
         "request_id": "r_" + uuid.uuid4().hex[:8],
         "shelter_id": shelter_id,

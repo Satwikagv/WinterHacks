@@ -4,7 +4,7 @@ import uuid
 
 import db
 import models as m
-from services import geo, media
+from services import geo, media, volunteers
 
 
 def add_bundle(point_id, item_type, qty):
@@ -13,6 +13,29 @@ def add_bundle(point_id, item_type, qty):
         raise m.ApiError(400, "INVALID", "point_id, item_type (blanket or jacket) and a positive qty are required.")
     if not db.get(m.POINTS_TABLE, {"point_id": point_id}):
         raise m.ApiError(404, "NOT_FOUND", "Collection point not found.")
+
+    existing = next(
+        (
+            b for b in db.scan(m.BUNDLES_TABLE)
+            if b.get("point_id") == point_id
+            and b.get("item_type") == item_type
+            and b.get("status") == m.AVAILABLE
+        ),
+        None,
+    )
+    if existing:
+        try:
+            db.transact([{
+                "table": m.BUNDLES_TABLE,
+                "key": {"bundle_id": existing["bundle_id"]},
+                "cond": "#status = :av AND #version = :ev",
+                "update": "ADD #qty :q, #version :one",
+                "values": {":av": m.AVAILABLE, ":ev": int(existing["version"]), ":q": q, ":one": 1},
+            }])
+            return db.get(m.BUNDLES_TABLE, {"bundle_id": existing["bundle_id"]})
+        except db.TransactionFailed:
+            pass
+
     item = {"bundle_id": "b_" + uuid.uuid4().hex[:8], "point_id": point_id, "item_type": item_type,
             "qty": q, "status": m.AVAILABLE, "version": 1}
     db.put(m.BUNDLES_TABLE, item)
@@ -25,12 +48,14 @@ def full_state():
     geo.attach_coords(points, shelters)
     claims = sorted(db.scan(m.CLAIMS_TABLE), key=lambda x: -int(x["created_at"]))
     media.attach_photo_urls(claims)
+    bundles = [b for b in sorted(db.scan(m.BUNDLES_TABLE), key=lambda x: x["bundle_id"]) if b.get("status") != m.CONSUMED]
     return {
         "points": points,
         "shelters": shelters,
-        "bundles": sorted(db.scan(m.BUNDLES_TABLE), key=lambda x: x["bundle_id"]),
+        "bundles": bundles,
         "requests": sorted(db.scan(m.REQUESTS_TABLE), key=lambda x: x["request_id"]),
         "claims": claims,
+        "volunteers": volunteers.list_volunteers(claims),
     }
 
 

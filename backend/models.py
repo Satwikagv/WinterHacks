@@ -6,16 +6,19 @@ SHELTERS_TABLE = os.environ.get("SHELTERS_TABLE", "Shelters")
 BUNDLES_TABLE = os.environ.get("BUNDLES_TABLE", "Bundles")
 REQUESTS_TABLE = os.environ.get("REQUESTS_TABLE", "Requests")
 CLAIMS_TABLE = os.environ.get("CLAIMS_TABLE", "Claims")
-CLAIM_TTL_SECONDS = int(os.environ.get("CLAIM_TTL_SECONDS", "7200"))
+VOLUNTEERS_TABLE = os.environ.get("VOLUNTEERS_TABLE", "Volunteers")
+CLAIM_TTL_SECONDS = int(os.environ.get("CLAIM_TTL_SECONDS", "0"))
 
-# Optional AWS S3 & Amazon Location Service configuration
+# Optional AWS S3, Amazon Location Service & Amazon Bedrock configuration
 PHOTO_BUCKET = os.environ.get("PHOTO_BUCKET", "").strip()
 ROUTE_CALCULATOR = os.environ.get("ROUTE_CALCULATOR", "").strip()
+BEDROCK_MODEL_ID = os.environ.get("BEDROCK_MODEL_ID", "").strip()
 AWS_REGION = os.environ.get("AWS_REGION", "ap-southeast-2").strip()
 
 AVAILABLE, CLAIMED, DELIVERED = "AVAILABLE", "CLAIMED", "DELIVERED"
-RELEASED, EXPIRED = "RELEASED", "EXPIRED"
+RELEASED, EXPIRED, CONSUMED = "RELEASED", "EXPIRED", "CONSUMED"
 ITEM_TYPES = ("blanket", "jacket")
+DEFAULT_VOLUNTEERS = ["Asha", "Sanjana", "Satwika", "Hima"]
 
 
 class ApiError(Exception):

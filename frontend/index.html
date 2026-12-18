@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Blanket Run — Winter Relief Dispatch</title>
+  <title>WarmthBridge — Winter Relief Dispatch</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -12,42 +12,47 @@
 </head>
 <body>
   <div class="shell">
-    <!-- Top Header -->
+    <!-- Top Header: Partner-Led Layout (Primary Brand Left, Powered by AWS & Controls Right) -->
     <header class="topbar">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 7h11v10H3z" />
-            <path d="M14 10h4l3 3v4h-7z" />
-            <circle cx="7.5" cy="17.5" r="2" />
-            <circle cx="17.5" cy="17.5" r="2" />
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3c2.8 3.2 4.5 5.8 4.5 8.2a4.5 4.5 0 1 1-9 0C7.5 8.8 9.2 6.2 12 3z" />
+            <path d="M4 20h16" />
           </svg>
         </div>
         <div class="brand-copy">
-          <h1>Blanket Run</h1>
-          <p class="subtitle">Distribution centres to shelters — live GPS dispatch, S3 proof photos, zero double-booking.</p>
+          <h1>WarmthBridge</h1>
+          <p class="subtitle">Winter Relief Dispatch &amp; Shelter Supply</p>
         </div>
       </div>
 
+      <nav class="main-nav" role="tablist" aria-label="Workspace sections">
+        <button type="button" class="nav-tab active" role="tab" aria-selected="true" data-tab="dashboard">Dashboard</button>
+        <button type="button" class="nav-tab" role="tab" aria-selected="false" data-tab="centres">Distribution Centres</button>
+        <button type="button" class="nav-tab" role="tab" aria-selected="false" data-tab="shelters">Shelters</button>
+        <button type="button" class="nav-tab" role="tab" aria-selected="false" data-tab="volunteers">Volunteers</button>
+      </nav>
+
       <div class="topbar-controls">
-        <div class="volunteer-box">
-          <label for="volunteerInput" class="sr-only">Active volunteer name</label>
-          <span class="field-prefix">Volunteer</span>
-          <input id="volunteerInput" type="text" maxlength="30" placeholder="Enter your name" value="Asha" />
-          <div class="quick-names" role="group" aria-label="Quick switch volunteer">
-            <button type="button" class="chip-btn" data-volunteer="Asha">Asha</button>
-            <button type="button" class="chip-btn" data-volunteer="Sanjana">Sanjana</button>
-            <button type="button" class="chip-btn" data-volunteer="Satwika">Satwika</button>
-            <button type="button" class="chip-btn" data-volunteer="Hima">Hima</button>
-          </div>
-        </div>
+        <button id="awsArchBtn" type="button" class="aws-partner-pill" title="View AWS cloud architecture powering WarmthBridge">
+          <svg class="aws-mark" width="34" height="20" viewBox="0 0 48 28" aria-hidden="true">
+            <text x="2" y="15" font-family="Inter, Arial, sans-serif" font-weight="800" font-size="14" fill="#232F3E">aws</text>
+            <path d="M4 20.5c7.5 4.8 18.5 5.2 27.5 1.2" fill="none" stroke="#FF9900" stroke-width="2.4" stroke-linecap="round" />
+            <path d="M29.2 19.6l3.6 1.5-1.7 3.4" fill="none" stroke="#FF9900" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span class="aws-pill-text">
+            <strong>Powered by AWS</strong>
+            <span>Lambda · Bedrock · DynamoDB</span>
+          </span>
+        </button>
 
         <div class="mode-controls">
           <button id="modeToggleBtn" type="button" class="status-pill" title="Switch between Live AWS Lambda and Local Demo data">
             <span class="dot"></span>
             <span id="modeText">Connecting...</span>
           </button>
-          <button id="refreshBtn" type="button" class="btn btn-secondary">Refresh</button>
+          <button id="refreshBtn" type="button" class="btn btn-secondary btn-sm">Refresh</button>
         </div>
       </div>
     </header>
@@ -58,46 +63,36 @@
     <!-- KPI Strip -->
     <section id="kpis" class="kpi-strip" aria-label="Live relief inventory totals"></section>
 
-    <!-- Live Relief Map (Amazon Location Service + Volunteer GPS) -->
-    <section class="panel map-panel" aria-labelledby="mapHeading">
-      <div class="panel-head">
-        <div>
-          <h2 id="mapHeading">Live Relief Map &amp; Volunteer GPS</h2>
-          <p class="panel-desc">Track distribution centres, shelters with open demand, and active volunteer routes in real time.</p>
-        </div>
-        <div class="map-toolbar">
-          <span id="mapEngineBadge" class="stat-chip">Map initializing...</span>
-          <button id="shareGpsBtn" type="button" class="btn btn-primary btn-sm">Share My Live GPS</button>
-          <button id="simGpsBtn" type="button" class="btn btn-secondary btn-sm">Simulate GPS Ping</button>
-          <button id="fitMapBtn" type="button" class="btn btn-ghost btn-sm">Fit All</button>
-        </div>
-      </div>
-
-      <div id="reliefMap" class="relief-map" aria-label="Interactive relief map"></div>
-
-      <div class="map-footer">
-        <div class="legend">
-          <span class="legend-item"><span class="pin-dot pin-centre"></span>Distribution Centre</span>
-          <span class="legend-item"><span class="pin-dot pin-shelter"></span>Shelter (open need)</span>
-          <span class="legend-item"><span class="pin-dot pin-shelter-done"></span>Shelter (covered)</span>
-          <span class="legend-item"><span class="pin-dot pin-volunteer"></span>Live Volunteer GPS</span>
-        </div>
-        <span id="gpsStatusText" class="nums">GPS idle — click Share My Live GPS when on a delivery run</span>
-      </div>
-    </section>
-
-    <!-- Main Balanced 2-Zone Layout -->
-    <main class="workspace">
-      <!-- Left Primary Column: Centres + Shelters -->
-      <div class="primary-col">
-        <section class="panel">
+    <!-- Main Workspace Grid -->
+    <main id="workspaceGrid" class="workspace-grid" data-active-tab="dashboard">
+      <!-- Left Column: Volunteers Roster + Distribution Centres -->
+      <div class="col-left">
+        <section id="volunteersPanel" class="panel">
           <div class="panel-head">
             <div>
-              <h2>1. Distribution Centres</h2>
-              <p class="panel-desc">Pick an available bundle and match it to a shelter with open demand.</p>
+              <h2>Volunteers</h2>
+              <p class="panel-desc">Select a volunteer to assign pickups or inspect their active route.</p>
+            </div>
+            <span id="volunteerCountBadge" class="count-badge">0</span>
+          </div>
+
+          <form id="addVolunteerForm" class="vol-add-form" novalidate>
+            <label for="newVolunteerInput" class="sr-only">New volunteer name</label>
+            <input id="newVolunteerInput" type="text" maxlength="30" placeholder="Add volunteer name..." required />
+            <button id="addVolunteerBtn" type="submit" class="btn btn-primary btn-sm">Add</button>
+          </form>
+
+          <div id="volunteerList" class="volunteer-list" role="listbox" aria-label="Volunteer roster"></div>
+        </section>
+
+        <section id="centresPanel" class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Distribution Centres</h2>
+              <p class="panel-desc">Consolidated stock per centre. Choose quantity and destination shelter to assign.</p>
             </div>
             <button id="toggleAddBundleBtn" type="button" class="btn btn-ghost btn-sm" aria-expanded="false" aria-controls="addBundleDrawer">
-              + Add Bundle
+              + Add Stock
             </button>
           </div>
 
@@ -117,24 +112,86 @@
               <label for="addQtyInput">Quantity</label>
               <input id="addQtyInput" type="number" min="1" step="1" inputmode="numeric" placeholder="e.g. 15" required />
             </div>
-            <button id="addBundleSubmitBtn" type="submit" class="btn btn-primary">Save Bundle</button>
+            <button id="addBundleSubmitBtn" type="submit" class="btn btn-primary btn-sm">Save Stock</button>
           </form>
 
           <div id="pointsList" class="cards-stack"></div>
         </section>
+      </div>
 
-        <!-- Shelter Requests -->
-        <section class="panel">
+      <!-- Center Column: Live Relief Map + Best Route + AWS AI Agent + Shelters -->
+      <div class="col-center">
+        <section id="mapPanel" class="panel map-panel" aria-labelledby="mapHeading">
           <div class="panel-head">
             <div>
-              <h2>2. Shelter Requests</h2>
-              <p class="panel-desc">Live demand by shelter. Editing demand increments version so claims stay safe.</p>
+              <h2 id="mapHeading">Live Relief Map</h2>
+              <p class="panel-desc">Click any blue centre marker to inspect items or bring that centre to the top.</p>
+            </div>
+            <div class="map-toolbar">
+              <span id="mapEngineBadge" class="stat-chip hidden"></span>
+              <button id="shareGpsBtn" type="button" class="btn btn-primary btn-sm">Share Live GPS</button>
+              <button id="simGpsBtn" type="button" class="btn btn-secondary btn-sm">Simulate GPS</button>
+              <button id="fitMapBtn" type="button" class="btn btn-ghost btn-sm">Fit Map</button>
+            </div>
+          </div>
+
+          <!-- Best Route Recommendation Strip -->
+          <div id="bestRouteBar" class="best-route-bar hidden" aria-live="polite"></div>
+
+          <div id="reliefMap" class="relief-map" aria-label="Interactive relief map"></div>
+
+          <div class="map-footer">
+            <div class="legend">
+              <span class="legend-item"><span class="pin-dot pin-centre"></span>Distribution Centre</span>
+              <span class="legend-item"><span class="pin-dot pin-shelter"></span>Shelter (Open Need)</span>
+              <span class="legend-item"><span class="pin-dot pin-shelter-done"></span>Shelter (Covered)</span>
+              <span class="legend-item"><span class="pin-dot pin-volunteer"></span>Volunteer GPS</span>
+            </div>
+            <span id="gpsStatusText" class="nums">GPS ready — click Share Live GPS on a run</span>
+          </div>
+        </section>
+
+        <!-- AWS AI Dispatch Agent -->
+        <section id="aiAgentPanel" class="panel agent-panel" aria-labelledby="agentHeading">
+          <div class="panel-head">
+            <div class="agent-title-wrap">
+              <span class="aws-agent-badge">Amazon Bedrock AI</span>
+              <div>
+                <h2 id="agentHeading">Route &amp; Dispatch Assistant</h2>
+                <p class="panel-desc">Optimizes multi-centre pickups to cut trips and prioritize urgent shelters.</p>
+              </div>
+            </div>
+            <div class="agent-quick-btns">
+              <button type="button" class="btn btn-ghost btn-sm agent-prompt-btn" data-prompt="Suggest the best route to minimize trips">Best Route</button>
+              <button type="button" class="btn btn-ghost btn-sm agent-prompt-btn" data-prompt="Which shelter has the most urgent need?">Urgent Need</button>
+              <button type="button" class="btn btn-ghost btn-sm agent-prompt-btn" data-prompt="Which volunteers are available?">Volunteers</button>
+            </div>
+          </div>
+
+          <div id="agentResponseBox" class="agent-response">
+            <p id="agentAdviceText" class="agent-advice-text">Analyzing live centre stock and shelter demand...</p>
+            <div id="agentActionRow" class="agent-action-row hidden"></div>
+          </div>
+
+          <form id="agentAskForm" class="agent-ask-form" novalidate>
+            <label for="agentPromptInput" class="sr-only">Ask the AWS AI Dispatch Assistant</label>
+            <input id="agentPromptInput" type="text" maxlength="160" placeholder="Ask about routes, urgent shelters, or volunteer workload..." />
+            <button id="agentAskBtn" type="submit" class="btn btn-secondary btn-sm">Ask AI</button>
+          </form>
+        </section>
+
+        <!-- Shelter Requests -->
+        <section id="sheltersPanel" class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Shelter Requests</h2>
+              <p class="panel-desc">Live shelter demand with version-safe updates and zero duplicate rows.</p>
             </div>
             <div class="shelter-head-tools">
               <div class="legend" aria-label="Progress bar legend">
                 <span class="legend-item"><span class="swatch swatch-done"></span>Delivered</span>
                 <span class="legend-item"><span class="swatch swatch-road"></span>On road</span>
-                <span class="legend-item"><span class="swatch swatch-open"></span>Still open</span>
+                <span class="legend-item"><span class="swatch swatch-open"></span>Open</span>
               </div>
               <button id="toggleAddReqBtn" type="button" class="btn btn-ghost btn-sm" aria-expanded="false" aria-controls="addReqDrawer">
                 + Add Request
@@ -158,45 +215,48 @@
               <label for="addReqQtyInput">Quantity needed</label>
               <input id="addReqQtyInput" type="number" min="1" step="1" inputmode="numeric" placeholder="e.g. 20" required />
             </div>
-            <button id="addReqSubmitBtn" type="submit" class="btn btn-primary">Save Request</button>
+            <button id="addReqSubmitBtn" type="submit" class="btn btn-primary btn-sm">Save Request</button>
           </form>
 
           <div id="requestsList" class="cards-stack"></div>
         </section>
       </div>
 
-      <!-- Right Sticky Action Rail: My Route + Simulation Tools + Activity -->
-      <aside class="rail-col">
-        <section class="panel panel-route">
+      <!-- Right Column: <Volunteer>'s Route + Activity + Demo Tools -->
+      <aside class="col-right">
+        <section id="routePanel" class="panel panel-route">
           <div class="panel-head">
             <div>
-              <h2>3. My Route</h2>
-              <p id="routeSub" class="panel-desc">Active pickups claimed by Asha</p>
+              <h2 id="routeHeading">Asha's Route</h2>
+              <p id="routeSub" class="panel-desc">Assigned pickups and delivery stops</p>
             </div>
-            <span id="routeCountBadge" class="count-badge">0</span>
+            <div class="route-head-actions">
+              <span id="routeCountBadge" class="count-badge">0</span>
+            </div>
           </div>
+          <div id="routeTrackBar" class="route-track-bar hidden"></div>
           <div id="routeList" class="route-stack"></div>
         </section>
 
-        <section class="panel">
+        <section id="activityPanel" class="panel">
           <div class="panel-head">
             <div>
               <h2>Recent Dispatch Feed</h2>
-              <p class="panel-desc">Latest claims, deliveries &amp; S3 proof photos</p>
+              <p class="panel-desc">Latest pickups, deliveries &amp; S3 proof photos</p>
             </div>
           </div>
           <ul id="activityList" class="activity-list"></ul>
         </section>
 
-        <section class="panel panel-tools">
+        <section id="toolsPanel" class="panel panel-tools">
           <div class="panel-head">
             <div>
-              <h2>Demo &amp; Concurrency Tools</h2>
-              <p class="panel-desc">Test optimistic locking &amp; live conflict handling</p>
+              <h2>Concurrency &amp; Demo Tools</h2>
+              <p class="panel-desc">Test optimistic locking &amp; multi-volunteer updates</p>
             </div>
           </div>
           <div class="tools-grid">
-            <button id="simRaviBtn" type="button" class="btn btn-secondary btn-sm">Simulate Ravi Claiming</button>
+            <button id="simRaviBtn" type="button" class="btn btn-secondary btn-sm">Simulate Ravi Pickup</button>
             <button id="simShelterBtn" type="button" class="btn btn-secondary btn-sm">Simulate Shelter Edit</button>
             <button id="resetDemoBtn" type="button" class="btn btn-ghost btn-sm">Reset Local Demo</button>
           </div>
@@ -204,8 +264,12 @@
       </aside>
     </main>
 
+    <!-- Partner-Led AWS Footer -->
     <footer class="foot">
-      <span>AWS Architecture: Amplify Hosting → Lambda Function URL → DynamoDB · Amazon S3 (Photos) · Amazon Location Service (Maps)</span>
+      <div class="foot-aws">
+        <span class="foot-aws-badge">Powered by AWS</span>
+        <span>Amplify · Lambda · DynamoDB Transactions · Amazon S3 · Amazon Location Service · Amazon Bedrock</span>
+      </div>
       <span id="syncStamp">Syncing...</span>
     </footer>
   </div>
@@ -222,6 +286,45 @@
     </div>
   </div>
 
+  <!-- AWS Cloud Architecture Modal -->
+  <div id="awsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="awsModalTitle">
+    <div class="modal-card aws-modal-card">
+      <div class="modal-head">
+        <div class="aws-modal-title">
+          <span class="aws-agent-badge">AWS Architecture</span>
+          <h3 id="awsModalTitle">How WarmthBridge Runs on AWS</h3>
+        </div>
+        <button id="closeAwsModalBtn" type="button" class="btn btn-ghost btn-sm" aria-label="Close AWS architecture details">Close</button>
+      </div>
+      <div class="aws-services-grid">
+        <div class="aws-svc-card">
+          <strong>Amazon Bedrock</strong>
+          <p>Powers the AI Route &amp; Dispatch Assistant to combine multi-centre pickups and reduce volunteer trips.</p>
+        </div>
+        <div class="aws-svc-card">
+          <strong>Amazon DynamoDB</strong>
+          <p>Atomic `TransactWriteItems` with optimistic version checks prevent double-booking stock across volunteers.</p>
+        </div>
+        <div class="aws-svc-card">
+          <strong>AWS Lambda</strong>
+          <p>Serverless API Function URL orchestrating partial pickups, shelter updates, and live GPS state.</p>
+        </div>
+        <div class="aws-svc-card">
+          <strong>Amazon Location Service</strong>
+          <p>Provides interactive vector maps, real-time route distance estimation, and volunteer GPS tracking.</p>
+        </div>
+        <div class="aws-svc-card">
+          <strong>Amazon S3</strong>
+          <p>Generates short-lived presigned upload URLs so volunteers attach verified delivery proof photos.</p>
+        </div>
+        <div class="aws-svc-card">
+          <strong>AWS Amplify</strong>
+          <p>Hosts and serves the responsive winter relief web console globally with low latency.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="config.js"></script>
   <script src="engine.js"></script>
@@ -229,6 +332,5 @@
   <script src="map.js"></script>
   <script src="render.js"></script>
   <script src="app.js"></script>
-
 </body>
 </html>

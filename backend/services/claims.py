@@ -22,58 +22,168 @@ def _get_bundle_request(bundle_id, request_id):
     return bundle, request
 
 
-def claim(bundle_id, request_id, volunteer, expected_request_version):
+def claim(bundle_id, request_id, volunteer, expected_request_version, point_id=None, item_type=None, qty=None):
     volunteer = str(volunteer or "").strip()[:30]
     if not volunteer:
-        raise m.ApiError(400, "INVALID", "Enter your volunteer name first.")
-    bundle, request = _get_bundle_request(bundle_id, request_id)
-    if bundle["item_type"] != request["item_type"]:
-        raise m.ApiError(400, "MISMATCH", "Bundle type does not match the request.")
+        raise m.ApiError(400, "INVALID", "Select or enter a volunteer name first.")
 
-    now = int(time.time())
-    if bundle["status"] == m.CLAIMED and int(bundle.get("claim_expires_at", 0)) < now:
-        try:
-            _release_by_id(bundle["claim_id"], None, m.EXPIRED)
-        except m.ApiError:
-            pass
-        bundle, request = _get_bundle_request(bundle_id, request_id)
-    if bundle["status"] != m.AVAILABLE:
-        raise m.ApiError(409, "BUNDLE_TAKEN", f"Just taken by {bundle.get('claimed_by', 'another volunteer')}. Pick another bundle.")
+    request = db.get(m.REQUESTS_TABLE, {"request_id": request_id}) if request_id else None
+    if not request:
+        raise m.ApiError(404, "NOT_FOUND", "Shelter request not found.")
 
-    qty = int(bundle["qty"])
+    if bundle_id and not point_id:
+        bundle = db.get(m.BUNDLES_TABLE, {"bundle_id": bundle_id})
+        if not bundle:
+            raise m.ApiError(404, "NOT_FOUND", "Bundle not found.")
+        if bundle["status"] != m.AVAILABLE:
+            raise m.ApiError(409, "BUNDLE_TAKEN", f"Already assigned to {bundle.get('claimed_by', 'another volunteer')}. Pick another item.")
+        point_id = bundle["point_id"]
+        item_type = bundle["item_type"]
+        take_qty = m.positive_int(qty) if qty is not None else int(bundle["qty"])
+    else:
+        if item_type not in m.ITEM_TYPES or not point_id:
+            raise m.ApiError(400, "INVALID", "point_id and item_type (blanket or jacket) are required.")
+        take_qty = m.positive_int(qty)
+
+    if not take_qty:
+        raise m.ApiError(400, "INVALID", "Enter a valid pickup quantity (1 or more).")
+
+    if item_type != request["item_type"]:
+        raise m.ApiError(400, "MISMATCH", "Item type does not match the shelter request.")
+
+    all_bundles = db.scan(m.BUNDLES_TABLE)
+    candidates = sorted(
+        [
+            b for b in all_bundles
+            if b.get("point_id") == point_id
+            and b.get("item_type") == item_type
+            and b.get("status") == m.AVAILABLE
+            and int(b.get("qty", 0)) > 0
+        ],
+        key=lambda x: (0 if x["bundle_id"] == bundle_id else 1, -int(x.get("qty", 0)), x["bundle_id"]),
+    )
+    total_avail = sum(int(b["qty"]) for b in candidates)
+    if total_avail < take_qty:
+        raise m.ApiError(409, "INSUFFICIENT_STOCK", f"Only {total_avail} {item_type}(s) available at this centre.")
+
     if int(request["version"]) != expected_request_version:
         raise m.ApiError(409, "REQUEST_CHANGED", "This shelter updated its request. Review the new numbers and confirm.")
-    if int(request["qty_open"]) < qty:
-        raise m.ApiError(409, "REQUEST_FULL", "This shelter does not need that many more. Pick another bundle or shelter.")
+    if int(request["qty_open"]) < take_qty:
+        raise m.ApiError(409, "REQUEST_FULL", f"This shelter only needs {request['qty_open']} more. Reduce the pickup quantity.")
 
-    expires = now + m.CLAIM_TTL_SECONDS
+    now = int(time.time())
+    expires = (now + m.CLAIM_TTL_SECONDS) if m.CLAIM_TTL_SECONDS > 0 else 0
     claim_id = "c_" + uuid.uuid4().hex[:10]
-    ops = [
-        {"table": m.BUNDLES_TABLE, "key": {"bundle_id": bundle_id},
-         "cond": "#status = :av",
-         "update": "SET #status = :cl, #claimed_by = :v, #claim_expires_at = :exp, #claim_id = :cid ADD #version :one",
-         "values": {":av": m.AVAILABLE, ":cl": m.CLAIMED, ":v": volunteer, ":exp": expires, ":cid": claim_id, ":one": 1}},
-        {"table": m.REQUESTS_TABLE, "key": {"request_id": request_id},
-         "cond": "#version = :ev AND #qty_open >= :q",
-         "update": "ADD #qty_allocated :q, #qty_open :nq",
-         "values": {":ev": expected_request_version, ":q": qty, ":nq": -qty}},
-        {"table": m.CLAIMS_TABLE, "cond": "attribute_not_exists(#claim_id)",
-         "put": {"claim_id": claim_id, "bundle_id": bundle_id, "request_id": request_id, "volunteer": volunteer,
-                 "qty": qty, "status": m.CLAIMED, "created_at": now, "expires_at": expires}},
-    ]
+
+    ops = []
+    # Exact match on the first candidate bundle -> claim it directly
+    if int(candidates[0]["qty"]) == take_qty:
+        target_bundle_id = candidates[0]["bundle_id"]
+        bundle_update = "SET #status = :cl, #claimed_by = :v, #claim_id = :cid"
+        bundle_vals = {":av": m.AVAILABLE, ":cl": m.CLAIMED, ":v": volunteer, ":cid": claim_id, ":one": 1, ":q": take_qty}
+        if expires > 0:
+            bundle_update += ", #claim_expires_at = :exp"
+            bundle_vals[":exp"] = expires
+        bundle_update += " ADD #version :one"
+        ops.append({
+            "table": m.BUNDLES_TABLE,
+            "key": {"bundle_id": target_bundle_id},
+            "cond": "#status = :av AND #qty = :q",
+            "update": bundle_update,
+            "values": bundle_vals,
+        })
+    else:
+        # Partial or multi-bundle deduction -> update source bundles & create dedicated claimed bundle
+        remaining = take_qty
+        for src in candidates:
+            if remaining <= 0:
+                break
+            src_qty = int(src["qty"])
+            take = min(remaining, src_qty)
+            remaining -= take
+            if take < src_qty:
+                ops.append({
+                    "table": m.BUNDLES_TABLE,
+                    "key": {"bundle_id": src["bundle_id"]},
+                    "cond": "#status = :av AND #qty >= :take",
+                    "update": "ADD #qty :ntake, #version :one",
+                    "values": {":av": m.AVAILABLE, ":take": take, ":ntake": -take, ":one": 1},
+                })
+            else:
+                ops.append({
+                    "table": m.BUNDLES_TABLE,
+                    "key": {"bundle_id": src["bundle_id"]},
+                    "cond": "#status = :av AND #qty = :take",
+                    "update": "SET #status = :cons, #qty = :zero ADD #version :one",
+                    "values": {":av": m.AVAILABLE, ":cons": m.CONSUMED, ":take": take, ":zero": 0, ":one": 1},
+                })
+
+        target_bundle_id = "b_" + uuid.uuid4().hex[:8]
+        new_bundle = {
+            "bundle_id": target_bundle_id,
+            "point_id": point_id,
+            "item_type": item_type,
+            "qty": take_qty,
+            "status": m.CLAIMED,
+            "claimed_by": volunteer,
+            "claim_id": claim_id,
+            "version": 1,
+        }
+        if expires > 0:
+            new_bundle["claim_expires_at"] = expires
+        ops.append({
+            "table": m.BUNDLES_TABLE,
+            "cond": "attribute_not_exists(#bundle_id)",
+            "put": new_bundle,
+        })
+
+    req_idx = len(ops)
+    ops.append({
+        "table": m.REQUESTS_TABLE,
+        "key": {"request_id": request_id},
+        "cond": "#version = :ev AND #qty_open >= :q",
+        "update": "ADD #qty_allocated :q, #qty_open :nq",
+        "values": {":ev": expected_request_version, ":q": take_qty, ":nq": -take_qty},
+    })
+    claim_item = {
+        "claim_id": claim_id,
+        "bundle_id": target_bundle_id,
+        "point_id": point_id,
+        "item_type": item_type,
+        "request_id": request_id,
+        "volunteer": volunteer,
+        "qty": take_qty,
+        "status": m.CLAIMED,
+        "created_at": now,
+    }
+    if expires > 0:
+        claim_item["expires_at"] = expires
+    ops.append({
+        "table": m.CLAIMS_TABLE,
+        "cond": "attribute_not_exists(#claim_id)",
+        "put": claim_item,
+    })
+
     try:
         db.transact(ops)
     except db.TransactionFailed as e:
-        r = e.reasons + [None, None, None]
-        if r[0] == "ConditionalCheckFailed":
-            raise m.ApiError(409, "BUNDLE_TAKEN", "Just taken by another volunteer. Pick another bundle.")
-        if r[1] == "ConditionalCheckFailed":
+        r = e.reasons + [None] * len(ops)
+        if r[req_idx] == "ConditionalCheckFailed":
             cur = db.get(m.REQUESTS_TABLE, {"request_id": request_id})
-            if int(cur["version"]) != expected_request_version:
+            if cur and int(cur["version"]) != expected_request_version:
                 raise m.ApiError(409, "REQUEST_CHANGED", "This shelter updated its request. Review the new numbers and confirm.")
             raise m.ApiError(409, "REQUEST_FULL", "Another volunteer just covered that need. Pick another shelter.")
-        raise m.ApiError(409, "CONFLICT", "Could not claim. Refresh and try again.")
-    return {"claim_id": claim_id, "bundle_id": bundle_id, "request_id": request_id, "qty": qty, "expires_at": expires}
+        raise m.ApiError(409, "CONFLICT", "Stock changed concurrently. Refresh and try again.")
+    return {
+        "claim_id": claim_id,
+        "bundle_id": target_bundle_id,
+        "point_id": point_id,
+        "item_type": item_type,
+        "request_id": request_id,
+        "volunteer": volunteer,
+        "qty": take_qty,
+        "expires_at": expires or None,
+    }
 
 
 def _release_by_id(claim_id, volunteer, new_status):
@@ -167,10 +277,13 @@ def deliver(claim_id, volunteer, photo_key=None):
 
 
 def expire_stale():
+    if m.CLAIM_TTL_SECONDS <= 0:
+        return 0
     now = int(time.time())
     freed = 0
     for c in db.scan(m.CLAIMS_TABLE):
-        if c["status"] == m.CLAIMED and int(c["expires_at"]) < now:
+        exp = int(c.get("expires_at") or 0)
+        if c["status"] == m.CLAIMED and exp > 0 and exp < now:
             try:
                 _release_by_id(c["claim_id"], None, m.EXPIRED)
                 freed += 1

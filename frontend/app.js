@@ -5,8 +5,13 @@
   let state = null;
   let lastTransientError = false;
   let gpsWatchId = null;
+  let activeVolunteer = "Asha";
+  let pinnedPointId = null;
+  let focusedItemKey = null;
+  let activeTab = "dashboard";
+  let lastAgentPrompt = "";
 
-  const me = () => ($("volunteerInput").value || "Asha").trim();
+  const me = () => activeVolunteer;
 
   function syncModeUI() {
     const pill = $("modeToggleBtn");
@@ -25,10 +30,19 @@
       resetBtn.disabled = false;
       resetBtn.title = "Reset local demo seed data";
     }
+  }
 
-    document.querySelectorAll(".chip-btn").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.volunteer.toLowerCase() === me().toLowerCase());
+  function setTab(tabName) {
+    activeTab = tabName || "dashboard";
+    $("workspaceGrid").setAttribute("data-active-tab", activeTab);
+    document.querySelectorAll(".nav-tab").forEach((btn) => {
+      const isCurrent = btn.dataset.tab === activeTab;
+      btn.classList.toggle("active", isCurrent);
+      btn.setAttribute("aria-selected", String(isCurrent));
     });
+    if (activeTab === "dashboard" && window.ReliefMap) {
+      setTimeout(() => ReliefMap.fitAll(), 60);
+    }
   }
 
   function populatePointSelect() {
@@ -49,30 +63,125 @@
     }
   }
 
+  async function refreshAgent(prompt = lastAgentPrompt) {
+    if (!state) return;
+    lastAgentPrompt = prompt || "";
+    try {
+      const res = await Api.agentRecommend({ prompt: lastAgentPrompt, volunteer: me() }, state);
+      Render.renderAgent(res, me(), ctx);
+    } catch {
+      const fallback = LocalEngine.buildAgentReply(state, lastAgentPrompt, me());
+      Render.renderAgent(fallback, me(), ctx);
+    }
+  }
+
   const ctx = {
-    onClaim: (bundle_id, request_id) =>
+    get pinnedPointId() {
+      return pinnedPointId;
+    },
+    get focusedItemKey() {
+      return focusedItemKey;
+    },
+
+    onSelectVolunteer: (name) => {
+      activeVolunteer = name;
+      if (state) {
+        Render.all(state, me(), ctx);
+        refreshAgent();
+      }
+    },
+
+    onPinCentre: (pointId) => {
+      pinnedPointId = pointId;
+      focusedItemKey = null;
+      if (state) Render.all(state, me(), ctx);
+      const card = document.querySelector(`.centre-card[data-point-id="${pointId}"]`);
+      if (card) card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    },
+
+    onFocusCentreItem: (pointId, itemType) => {
+      pinnedPointId = pointId;
+      focusedItemKey = `${pointId}::${itemType}`;
+      if (activeTab === "volunteers" || activeTab === "shelters") {
+        setTab("dashboard");
+      }
+      if (state) Render.all(state, me(), ctx);
+      const row = document.querySelector(`.bundle-row[data-item-key="${focusedItemKey}"]`);
+      if (row) {
+        row.scrollIntoView({ behavior: "smooth", block: "center" });
+        const input = row.querySelector(".bundle-qty-input");
+        if (input) input.focus();
+      }
+    },
+
+    onLocateVolunteer: (volunteerName) => {
+      activeVolunteer = volunteerName;
+      if (activeTab !== "dashboard") setTab("dashboard");
+      if (state) Render.all(state, me(), ctx);
+
+      const mapEl = $("mapPanel");
+      if (mapEl) mapEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+
+      setTimeout(() => {
+        if (window.ReliefMap && !ReliefMap.focusVolunteer(volunteerName)) {
+          Render.banner(`${volunteerName} has no active route on the map yet. Assign a pickup or simulate GPS first.`, "info");
+        }
+      }, 160);
+    },
+
+    onClaim: ({ point_id, item_type, qty, request_id, bundle_id }) =>
       runAction(async () => {
-        if (!request_id) throw new Error("Choose a shelter request first.");
+        if (!request_id) throw new Error("Choose a destination shelter first.");
+        if (!Number.isInteger(qty) || qty <= 0) throw new Error("Enter a valid quantity (1 or more).");
         const req = state.requests.find((r) => r.request_id === request_id);
         await Api.claim({
           bundle_id,
+          point_id,
+          item_type,
+          qty,
           request_id,
           volunteer: me(),
           expected_request_version: req ? req.version : 1
         });
-        Render.banner("Bundle claimed and added to your route.", "ok");
+        Render.banner(`Assigned ${qty} ${item_type}s to ${me()}'s Route.`, "ok");
+      }),
+
+    onAssignBestRoute: (bestRoute) =>
+      runAction(async () => {
+        if (!bestRoute || !bestRoute.stops || !bestRoute.stops.length) {
+          throw new Error("No optimal route available right now.");
+        }
+        let assignedCount = 0;
+        for (const stop of bestRoute.stops) {
+          const freshState = await Api.getState();
+          const req = freshState.requests.find((r) => r.request_id === bestRoute.request_id);
+          if (!req) break;
+          await Api.claim({
+            point_id: stop.point_id,
+            item_type: bestRoute.item_type,
+            qty: stop.qty,
+            request_id: bestRoute.request_id,
+            volunteer: me(),
+            expected_request_version: req.version
+          });
+          assignedCount++;
+        }
+        Render.banner(
+          `Assigned ${bestRoute.total_qty} ${bestRoute.item_type}s across ${assignedCount} stop(s) to ${me()}'s Route.`,
+          "ok"
+        );
       }),
 
     onDeliver: (claim_id, file) =>
       runAction(async () => {
         await Api.deliverWithPhoto({ claim_id, volunteer: me(), file });
-        Render.banner(file ? "Delivery & S3 proof photo saved!" : "Delivery recorded. Thank you!", "ok");
+        Render.banner(file ? "Delivery & S3 proof photo saved!" : "Delivery recorded!", "ok");
       }),
 
     onRelease: (claim_id) =>
       runAction(async () => {
         await Api.release({ claim_id, volunteer: me() });
-        Render.banner("Bundle returned to distribution centre stock.", "ok");
+        Render.banner("Stock returned to distribution centre.", "ok");
       }),
 
     onRedirect: (claim_id, new_request_id) =>
@@ -84,7 +193,7 @@
           new_request_id,
           expected_request_version: req ? req.version : 1
         });
-        Render.banner("Claim redirected to the new shelter.", "ok");
+        Render.banner("Delivery redirected to the selected shelter.", "ok");
       }),
 
     onUpdate: (request_id, rawQty) =>
@@ -106,7 +215,7 @@
     onSwitchMode: (useAws) => {
       Api.setUseAws(useAws);
       syncModeUI();
-      Render.banner(useAws ? "Switched to live AWS Lambda backend." : "Switched to Local Demo Preview.", "info");
+      Render.banner(useAws ? "Switched to live AWS Lambda backend." : "Switched to Local Demo.", "info");
       refresh(false);
     }
   };
@@ -114,8 +223,13 @@
   async function refresh(silent = false) {
     try {
       state = await Api.getState();
+      if (state.volunteers && state.volunteers.length) {
+        const exists = state.volunteers.some((v) => String(v.name || v).toLowerCase() === activeVolunteer.toLowerCase());
+        if (!exists) activeVolunteer = state.volunteers[0].name || state.volunteers[0];
+      }
       populatePointSelect();
       Render.all(state, me(), ctx);
+      refreshAgent();
       $("syncStamp").textContent = `Updated ${new Date().toLocaleTimeString()}`;
 
       if (lastTransientError) {
@@ -142,17 +256,25 @@
     }
   }
 
-  // Volunteer & header controls
-  $("volunteerInput").addEventListener("input", () => {
-    syncModeUI();
-    if (state) Render.all(state, me(), ctx);
+  // Navigation Tabs
+  document.querySelectorAll(".nav-tab").forEach((btn) => {
+    btn.addEventListener("click", () => setTab(btn.dataset.tab));
   });
 
-  document.querySelectorAll(".chip-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      $("volunteerInput").value = btn.dataset.volunteer;
-      syncModeUI();
-      if (state) Render.all(state, me(), ctx);
+  // Add Volunteer (immediately visible at top of list)
+  $("addVolunteerForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    runAction(async () => {
+      const name = String($("newVolunteerInput").value || "").trim();
+      if (!name) throw new Error("Enter a volunteer name.");
+      const res = await Api.addVolunteer({ name });
+      activeVolunteer = res.name || name;
+      $("newVolunteerInput").value = "";
+      $("volunteerList").scrollTop = 0;
+      Render.banner(
+        res.already_exists ? `Selected ${activeVolunteer}.` : `Added ${activeVolunteer} to the top of the volunteer list.`,
+        "ok"
+      );
     });
   });
 
@@ -166,6 +288,13 @@
 
   $("refreshBtn").addEventListener("click", () => refresh(false));
 
+  // AWS Architecture Modal
+  $("awsArchBtn").addEventListener("click", () => $("awsModal").classList.remove("hidden"));
+  $("closeAwsModalBtn").addEventListener("click", () => $("awsModal").classList.add("hidden"));
+  $("awsModal").addEventListener("click", (e) => {
+    if (e.target === $("awsModal")) $("awsModal").classList.add("hidden");
+  });
+
   // Map & Live GPS Controls
   $("fitMapBtn").addEventListener("click", () => ReliefMap.fitAll());
 
@@ -173,12 +302,12 @@
     if (gpsWatchId !== null) {
       navigator.geolocation.clearWatch(gpsWatchId);
       gpsWatchId = null;
-      $("shareGpsBtn").textContent = "Share My Live GPS";
+      $("shareGpsBtn").textContent = "Share Live GPS";
       $("gpsStatusText").textContent = "Live GPS sharing paused.";
       return;
     }
     if (!navigator.geolocation) {
-      Render.banner("Browser geolocation is unavailable here — use Simulate GPS Ping to demo.", "info");
+      Render.banner("Browser geolocation is unavailable here — use Simulate GPS to preview.", "info");
       return;
     }
     $("shareGpsBtn").textContent = "Stop Live GPS";
@@ -187,19 +316,22 @@
       async (pos) => {
         const lat = Number(pos.coords.latitude.toFixed(6));
         const lng = Number(pos.coords.longitude.toFixed(6));
-        $("gpsStatusText").textContent = `Sharing live GPS (${lat}, ${lng}) for ${me()}`;
+        $("gpsStatusText").textContent = `Live GPS (${lat}, ${lng}) for ${me()}`;
         try {
           await Api.updateVolunteerLocation({ volunteer: me(), lat, lng });
           await refresh(true);
+          if (window.ReliefMap) {
+            ReliefMap.flashVolunteerPopup(me(), 3500);
+          }
         } catch (err) {
           $("gpsStatusText").textContent = `GPS sync warning: ${err.message}`;
         }
       },
       (err) => {
-        Render.banner(`GPS error: ${err.message}. You can use Simulate GPS Ping instead.`, "err");
+        Render.banner(`GPS error: ${err.message}. You can use Simulate GPS instead.`, "err");
         navigator.geolocation.clearWatch(gpsWatchId);
         gpsWatchId = null;
-        $("shareGpsBtn").textContent = "Share My Live GPS";
+        $("shareGpsBtn").textContent = "Share Live GPS";
       },
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
     );
@@ -212,11 +344,12 @@
         (c) => c.status === "CLAIMED" && String(c.volunteer || "").trim().toLowerCase() === me().toLowerCase()
       );
       if (!mine) {
-        throw new Error(`Claim a bundle as ${me()} first so there is an active route to move along.`);
+        throw new Error(`Assign a pickup to ${me()} first so there is an active route to move along.`);
       }
       const b = state.bundles.find((x) => x.bundle_id === mine.bundle_id);
       const r = state.requests.find((x) => x.request_id === mine.request_id);
-      const p = b && state.points.find((x) => x.point_id === b.point_id);
+      const pid = mine.point_id || (b && b.point_id);
+      const p = pid && state.points.find((x) => x.point_id === pid);
       const sh = r && state.shelters.find((x) => x.shelter_id === r.shelter_id);
       const fromLL = ReliefMap.getCoord(p, "point_id");
       const toLL = ReliefMap.getCoord(sh, "shelter_id");
@@ -226,11 +359,29 @@
       const nextLng = Number(((curLng + toLL[0]) / 2).toFixed(6));
       await Api.updateVolunteerLocation({ volunteer: me(), lat: nextLat, lng: nextLng, claim_id: mine.claim_id });
       $("gpsStatusText").textContent = `Simulated GPS ping for ${me()} (${nextLat}, ${nextLng})`;
-      Render.banner(`Updated live GPS position for ${me()} on map.`, "ok");
+      await refresh(true);
+      if (window.ReliefMap) {
+        ReliefMap.flashVolunteerPopup(me(), 3500);
+      }
+      Render.banner(`Updated live GPS position for ${me()}.`, "ok");
     })
   );
 
-  // Add Bundle & Add Request drawers
+  // AWS AI Dispatch Agent
+  document.querySelectorAll(".agent-prompt-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const prompt = btn.dataset.prompt || "";
+      $("agentPromptInput").value = prompt;
+      refreshAgent(prompt);
+    });
+  });
+
+  $("agentAskForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    refreshAgent(String($("agentPromptInput").value || "").trim());
+  });
+
+  // Add Stock & Add Request drawers
   $("toggleAddBundleBtn").addEventListener("click", () => {
     const drawer = $("addBundleDrawer");
     const isHidden = drawer.classList.toggle("hidden");
@@ -248,7 +399,7 @@
       }
       await Api.addBundle({ point_id, item_type, qty });
       $("addQtyInput").value = "";
-      Render.banner("New bundle added to distribution centre stock.", "ok");
+      Render.banner("Stock added to distribution centre.", "ok");
     });
   });
 
@@ -269,7 +420,7 @@
       }
       await Api.addRequest({ shelter_id, item_type, qty_needed });
       $("addReqQtyInput").value = "";
-      Render.banner("New shelter request created.", "ok");
+      Render.banner("Shelter request saved.", "ok");
     });
   });
 
@@ -277,29 +428,32 @@
   $("simRaviBtn").addEventListener("click", () =>
     runAction(async () => {
       if (!state || !state.requests.length) {
-        throw new Error("No open shelter requests available to simulate a claim.");
+        throw new Error("No open shelter requests available to simulate a pickup.");
       }
       const match = state.bundles.find(
-        (b) => b.status === "AVAILABLE" && state.requests.some((r) => r.item_type === b.item_type && r.qty_needed - r.qty_allocated >= b.qty)
+        (b) => b.status === "AVAILABLE" && state.requests.some((r) => r.item_type === b.item_type && r.qty_needed - r.qty_allocated > 0)
       );
       if (!match) {
-        throw new Error("No matching available bundle and open shelter request found.");
+        throw new Error("No matching stock and open shelter request found.");
       }
-      const req = state.requests.find((r) => r.item_type === match.item_type && r.qty_needed - r.qty_allocated >= match.qty);
+      const req = state.requests.find((r) => r.item_type === match.item_type && r.qty_needed - r.qty_allocated > 0);
+      const takeQty = Math.min(match.qty, req.qty_needed - req.qty_allocated);
       await Api.claim({
-        bundle_id: match.bundle_id,
+        point_id: match.point_id,
+        item_type: match.item_type,
+        qty: takeQty,
         request_id: req.request_id,
         volunteer: "Ravi",
         expected_request_version: req.version
       });
-      Render.banner(`Simulated Ravi claiming ${match.qty} ${match.item_type}(s).`, "info");
+      Render.banner(`Simulated Ravi picking up ${takeQty} ${match.item_type}(s).`, "info");
     })
   );
 
   $("simShelterBtn").addEventListener("click", () =>
     runAction(async () => {
       if (!state || !state.requests.length) {
-        throw new Error("No shelter requests exist to edit. Switch to Local Demo Preview to test conflict simulation.");
+        throw new Error("No shelter requests exist to edit.");
       }
       const req = state.requests[0];
       const nextNeed = Math.max(0, req.qty_needed > 10 ? req.qty_needed - 10 : req.qty_needed + 10);
@@ -314,20 +468,35 @@
         throw new Error("Reset Local Demo is disabled while connected to AWS.");
       }
       await Api.resetLocal();
+      pinnedPointId = null;
+      focusedItemKey = null;
+      activeVolunteer = "Asha";
       Render.banner("Local demo reset to initial sample data.", "ok");
     })
   );
 
-  // Proof photo modal
+  // Proof photo modal & Escape key close
   $("closePhotoModalBtn").addEventListener("click", () => $("photoModal").classList.add("hidden"));
   $("photoModal").addEventListener("click", (e) => {
     if (e.target === $("photoModal")) $("photoModal").classList.add("hidden");
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      $("photoModal").classList.add("hidden");
+      $("awsModal").classList.add("hidden");
+    }
   });
 
   // Boot
   syncModeUI();
   Render.showSkeletons();
-  if (window.ReliefMap) ReliefMap.init();
+  if (window.ReliefMap) {
+    ReliefMap.init({
+      pinnedPointId,
+      onCentreClick: ctx.onPinCentre,
+      onCentreItemClick: ctx.onFocusCentreItem
+    });
+  }
   refresh(false);
 
   const pollMs = ((window.APP_CONFIG && window.APP_CONFIG.POLL_SECONDS) || 8) * 1000;
