@@ -1,0 +1,40 @@
+{
+  "points": [
+    { "point_id": "cp_01", "name": "Community Hall Centre" },
+    { "point_id": "cp_02", "name": "Temple Annex Centre" },
+    { "point_id": "cp_03", "name": "College Main Gate Centre" },
+    { "point_id": "cp_04", "name": "City Library Depot" }
+  ],
+  "shelters": [
+    { "shelter_id": "sh_01", "name": "Night Shelter, Gandhi Nagar" },
+    { "shelter_id": "sh_02", "name": "Govt Hospital Gate Shelter" },
+    { "shelter_id": "sh_03", "name": "Railway Station Camp" },
+    { "shelter_id": "sh_04", "name": "Old Bus Stand Shelter" },
+    { "shelter_id": "sh_05", "name": "Market Yard Night Camp" }
+  ],
+  "bundles": [
+    { "bundle_id": "b_01", "point_id": "cp_01", "item_type": "blanket", "qty": 24 },
+    { "bundle_id": "b_02", "point_id": "cp_01", "item_type": "soup", "qty": 40 },
+    { "bundle_id": "b_03", "point_id": "cp_01", "item_type": "food", "qty": 30 },
+    { "bundle_id": "b_04", "point_id": "cp_02", "item_type": "blanket", "qty": 30 },
+    { "bundle_id": "b_05", "point_id": "cp_02", "item_type": "jacket", "qty": 14 },
+    { "bundle_id": "b_06", "point_id": "cp_02", "item_type": "soup", "qty": 25 },
+    { "bundle_id": "b_07", "point_id": "cp_03", "item_type": "jacket", "qty": 16 },
+    { "bundle_id": "b_08", "point_id": "cp_03", "item_type": "blanket", "qty": 22 },
+    { "bundle_id": "b_09", "point_id": "cp_03", "item_type": "food", "qty": 35 },
+    { "bundle_id": "b_10", "point_id": "cp_04", "item_type": "blanket", "qty": 18 },
+    { "bundle_id": "b_11", "point_id": "cp_04", "item_type": "jacket", "qty": 12 },
+    { "bundle_id": "b_12", "point_id": "cp_04", "item_type": "soup", "qty": 30 }
+  ],
+  "requests": [
+    { "request_id": "r_01", "shelter_id": "sh_01", "item_type": "blanket", "qty_needed": 25 },
+    { "request_id": "r_02", "shelter_id": "sh_01", "item_type": "soup", "qty_needed": 30 },
+    { "request_id": "r_03", "shelter_id": "sh_02", "item_type": "blanket", "qty_needed": 30 },
+    { "request_id": "r_04", "shelter_id": "sh_02", "item_type": "food", "qty_needed": 25 },
+    { "request_id": "r_05", "shelter_id": "sh_03", "item_type": "jacket", "qty_needed": 12 },
+    { "request_id": "r_06", "shelter_id": "sh_03", "item_type": "soup", "qty_needed": 20 },
+    { "request_id": "r_07", "shelter_id": "sh_04", "item_type": "blanket", "qty_needed": 20 },
+    { "request_id": "r_08", "shelter_id": "sh_05", "item_type": "food", "qty_needed": 20 },
+    { "request_id": "r_09", "shelter_id": "sh_05", "item_type": "jacket", "qty_needed": 10 }
+  ]
+}
